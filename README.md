@@ -1,31 +1,18 @@
-# ozon-morkovsk
+![Ozon Morkovsk](docs/banner.png)
 
-Telegram-бот для игры «Морковск» на Ozon. Выполняет задания-визиты, забирает ежедневный бонус, крутит бесплатное лукошко и напоминает о лотерее. Поддерживает несколько пользователей и аккаунтов, у каждого аккаунта свой прокси.
+**Русский** · [English](docs/en.md)
 
-## Возможности
+Бот для игры «Морковск» на Ozon. Выполняет задания на посещение разделов, забирает ежедневный бонус и раз в день открывает бесплатное лукошко.
 
-- задания «посетите раздел» — `collectVisitReward` → `inAppPushAction`;
-- задания с корзиной — по переключателю на аккаунте, кладут в корзину реальный товар;
-- ежедневный бонус и бесплатное лукошко, платное не трогается;
-- напоминания о конце продажи билетов лотереи за 24, 6 и 1 час;
-- вход по QR-коду, номеру телефона или cookie;
-- автообновление сессии: новый access-token сохраняется, мёртвая сессия поднимается через fingerprint-chromium;
-- статистика баланса за день, неделю, месяц и всё время;
-- выдача и отзыв доступа владельцем бота.
+В Telegram можно посмотреть, сколько морковок заработал каждый аккаунт за день, неделю или месяц. Перед закрытием продажи лотерейных билетов бот присылает напоминания за 24 часа, 6 часов и час.
 
-## Как работает
+В разделе **Мои аккаунты** видны баланс, количество билетов и время последнего обновления.
 
-Игра опрашивается через `curl_cffi` с TLS-отпечатком Safari. Без мобильных маркеров (`MOBILE_APP_TYPE=ozonapp_ios`, `x-o3-*`) `/gameapp` отдаёт пустую страницу, поэтому они добавляются в cookie.
+**Задания с корзиной** включаются отдельно для каждого аккаунта. При выполнении бот добавляет реальный товар в корзину Ozon.
 
-Браузер нужен только для входа и восстановления сессии. Используется [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium) в окне под Xvfb: в headless-режиме Ozon выдаёт анонимный токен.
+## Запуск
 
-Ошибка сети, 403 от антибота или недоступный прокси не считаются протуханием сессии — прогон пропускается. Сессия считается мёртвой, только когда Ozon выдал анонимный токен (`userid=0`).
-
-Прогоны идут раз в 30–45 минут, задания перемешиваются, между действиями случайные паузы.
-
-## Установка
-
-Нужны Linux, Python 3.12+, Xvfb и fingerprint-chromium.
+Для Linux с Python 3.12+, Xvfb и [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium).
 
 ```bash
 git clone https://github.com/schmdtt/ozon-morkovsk.git
@@ -36,18 +23,7 @@ venv/bin/playwright install-deps chromium
 cp .env.example .env
 ```
 
-Переменные `.env`:
-
-| Переменная | Обязательна | Описание |
-|---|---|---|
-| `BOT_TOKEN` | да | токен бота |
-| `OWNER_ID` | да | Telegram ID владельца |
-| `FP_CHROMIUM` | да | путь к `chrome` из fingerprint-chromium |
-| `DATA_DIR` | нет | папка для базы, по умолчанию `./data` |
-| `TELEGRAM_API_URL` | нет | свой Bot API сервер |
-| `FP_HEADLESS` | нет | `1` — восстановление сессии без окна |
-
-## Запуск
+В `.env` укажите токен Telegram-бота в `BOT_TOKEN`, числовой Telegram ID владельца в `OWNER_ID` и путь к исполняемому файлу браузера в `FP_CHROMIUM`. Остальные параметры есть в [примере настроек](./.env.example).
 
 ```bash
 Xvfb :99 -screen 0 1320x900x24 -nolisten tcp &
@@ -56,62 +32,37 @@ set -a; . ./.env; set +a
 venv/bin/python -m morkovsk
 ```
 
-Сервис systemd:
+Откройте `/start` в своём боте. Владелец управляет доступом. Для каждого аккаунта нужен отдельный прокси. Данные хранятся в `data/` или в каталоге из `DATA_DIR`. Ограничьте доступ к этой папке и файлу `.env`.
+
+## Код
+
+[Расписание и напоминания](./morkovsk/farming.py) · [Интерфейс бота](./morkovsk/bot/ui.py) · [База данных](./morkovsk/storage.py) · [Служебные команды](./tools/)
+
+Неофициальный проект. Автоматизация может нарушать правила Ozon. Совместимость с текущей версией игры не проверена.
+
+[Лицензия MIT](./LICENSE)
+
+<details>
+<summary>Запуск через systemd</summary>
+
+Пример для каталога `/opt/ozon-morkovsk` и отдельного пользователя `ozon-morkovsk`. Xvfb должен быть запущен на дисплее `:99`.
 
 ```ini
 [Unit]
-Description=ozon-morkovsk
-After=network.target
+Description=Ozon Morkovsk
+After=network-online.target
 
 [Service]
+User=ozon-morkovsk
 WorkingDirectory=/opt/ozon-morkovsk
 EnvironmentFile=/opt/ozon-morkovsk/.env
-Environment=DISPLAY=:99 PYTHONUNBUFFERED=1
+Environment=DISPLAY=:99
 ExecStart=/opt/ozon-morkovsk/venv/bin/python -m morkovsk
-Restart=always
+Restart=on-failure
 RestartSec=10
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-## Утилиты
-
-Запускаются из корня репозитория:
-
-```bash
-venv/bin/python -m tools.show_tasks cookie.txt [proxy]
-venv/bin/python -m tools.refresh_session cookie.txt [proxy]
-venv/bin/python -m tools.check_auth_state
-```
-
-- `show_tasks` — состояние сессии, баланс, билеты и список заданий;
-- `refresh_session` — восстанавливает сессию и перезаписывает файл с cookie;
-- `check_auth_state` — проверяет на первом аккаунте из базы, что сбой сети не принимается за мёртвую сессию.
-
-## Структура
-
-```
-morkovsk/
-├── __main__.py       точка входа
-├── config.py         настройки из окружения
-├── storage.py        SQLite: пользователи, аккаунты, история баланса
-├── farming.py        прогоны, планировщик, напоминания о лотерее
-├── bot/
-│   ├── client.py     экземпляр бота
-│   ├── handlers.py   хендлеры
-│   ├── onboarding.py добавление аккаунта: cookie, QR, телефон
-│   └── ui.py         тексты и клавиатуры
-└── ozon/
-    ├── session.py    cookie, токены, прокси
-    ├── game.py       клиент игры и прогон
-    ├── browser.py    fingerprint-chromium, восстановление сессии
-    └── login.py      вход через браузер, запускается отдельным процессом
-tools/                служебные скрипты
-```
-
-Проект неофициальный и не связан с Ozon. Автоматизация может нарушать правила площадки.
-
-## Лицензия
-
-MIT
+</details>
